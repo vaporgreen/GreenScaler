@@ -35,13 +35,14 @@
 - **Handheld-Tuned Defaults:** on battery-powered devices (Steam Deck / Legion Go / ROG Ally), defaults to **FG 2X** and **FSR 4 INT8 Lite (`Fsr4Model=3`)**.
 - **Streamline SDK Fetcher (Linux):** 1-click toggle for games that use **DLSSG via Streamline** (e.g., *The Blood of Dawnwalker*).
 - **MFG Unlocker Plugin (`MFGUnlocker.asi`):** 1-click toggle to install `dashdogy/MFG-Unlocker` into `OptiScaler/plugins/` (unlocks **XeMFG up to 6X** on AMD/NVIDIA/Intel + adds the **MFG Unlocker** tab inside OptiScaler's `Insert` menu).
+- **Four Languages:** the panel, error messages and Proton hints follow Steam's interface language: **English, Português (Brasil), Español and Русский** (anything else falls back to English).
 - **Auto-Update & Rollback:** checks for newer OptiScaler nightly + ANR add-on builds (at most once every 6 hours), keeps the previous working pair cached, and supports 1-click rollback.
 
 ## Installation (Decky Loader)
 
 1. Download **`GreenScaler.zip`** from the [latest release](https://github.com/vaporgreen/GreenScaler/releases/latest).
 2. On SteamOS Gaming Mode, open **Decky Loader → Settings → Developer → Install Plugin from ZIP** and select `GreenScaler.zip`.
-3. Open **GreenScaler** from the Quick Access Menu (`...`), click **Buscar atualização** once to cache OptiScaler + ANR, select a game, and click **Instalar**.
+3. Open **GreenScaler** from the Quick Access Menu (`...`), pick a game, press **Download OptiScaler and ANR** once (about 80 MB), then **Install**.
 
 ## Requirements
 

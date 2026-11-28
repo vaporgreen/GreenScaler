@@ -18,6 +18,7 @@ import time
 import zipfile
 from urllib.parse import unquote
 
+from .i18n import T
 from .profiles import (
     ProfileDB,
     classify_proton,
@@ -82,11 +83,11 @@ def _curl(args, timeout=60):
     try:
         res = subprocess.run(cmd, env=_clean_env(), capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise GsError("tempo esgotado na conexão")
+        raise GsError(T("tempo esgotado na conexão"))
     except FileNotFoundError:
-        raise GsError("curl não encontrado no sistema")
+        raise GsError(T("curl não encontrado no sistema"))
     if res.returncode != 0:
-        raise GsError("falha de rede (curl %d): %s" % (res.returncode, res.stderr.decode("utf-8", "replace").strip()[:200]))
+        raise GsError(T("falha de rede (curl %d): %s") % (res.returncode, res.stderr.decode("utf-8", "replace").strip()[:200]))
     return res.stdout
 
 
@@ -94,10 +95,33 @@ def http_json(url):
     return json.loads(_curl([url]).decode("utf-8"))
 
 
-def download(url, dest, timeout=900):
+# The download in flight, for the panel's progress bar. The .part file on disk is the progress, so nothing has to
+# parse curl's output; `total` is the size the release API announced, 0 when it is not known.
+_downloading = None
+
+
+def download(url, dest, timeout=900, name=None, total=0):
+    global _downloading
     part = dest + ".part"
-    _curl(["-o", part, url], timeout=timeout)
+    mine = _downloading = {"name": name or os.path.basename(dest), "path": part, "total": int(total or 0)}
+    try:
+        _curl(["-o", part, url], timeout=timeout)
+    finally:
+        if _downloading is mine:
+            _downloading = None
     os.replace(part, dest)
+
+
+def progress():
+    """What is being downloaded right now. Cheap and lock-free: the panel polls it while a download thread runs."""
+    cur = _downloading
+    if not cur:
+        return {"active": False}
+    try:
+        done = os.path.getsize(cur["path"])
+    except OSError:
+        done = 0
+    return {"active": True, "name": cur["name"], "done": done, "total": cur["total"]}
 
 
 def sha256(path):
@@ -132,18 +156,18 @@ def extract_7z(archive, dest):
         except FileNotFoundError:
             continue
         except subprocess.TimeoutExpired:
-            raise GsError("tempo esgotado ao extrair o OptiScaler")
+            raise GsError(T("tempo esgotado ao extrair o OptiScaler"))
         if res.returncode == 0:
             break
     else:
-        raise GsError("não foi possível extrair o .7z (7z ou bsdtar ausentes, ou arquivo inválido)")
+        raise GsError(T("não foi possível extrair o .7z (7z ou bsdtar ausentes, ou arquivo inválido)"))
     root = os.path.realpath(dest)
     for cur, dirs, files in os.walk(dest):
         for name in dirs + files:
             p = os.path.join(cur, name)
             if os.path.islink(p) or not os.path.realpath(p).startswith(root + os.sep):
                 shutil.rmtree(dest, ignore_errors=True)
-                raise GsError("o arquivo do OptiScaler tem um caminho ou link inesperado: " + name)
+                raise GsError(T("o arquivo do OptiScaler tem um caminho ou link inesperado: ") + name)
 
 
 def copy_over(src, dst):
@@ -164,7 +188,7 @@ def safe_extract(zip_path, dest):
         for info in z.infolist():
             target = os.path.realpath(os.path.join(root, info.filename))
             if target != root and not target.startswith(root + os.sep):
-                raise GsError("pacote com caminho inválido: " + info.filename)
+                raise GsError(T("pacote com caminho inválido: ") + info.filename)
         z.extractall(root)
 
 
@@ -422,10 +446,11 @@ class Core:
             asset = next(a for a in rel["assets"] if a["name"].lower().endswith(".7z"))
             digest = asset.get("digest") or ""
             if not digest.startswith("sha256:"):
-                raise GsError("o nightly do OptiScaler veio sem sha256")
-            return rel["tag_name"], {"name": asset["name"], "url": asset["browser_download_url"], "sha256": digest[7:].lower()}
+                raise GsError(T("o nightly do OptiScaler veio sem sha256"))
+            return rel["tag_name"], {"name": asset["name"], "url": asset["browser_download_url"],
+                                    "sha256": digest[7:].lower(), "size": asset.get("size") or 0}
         except (KeyError, ValueError, IndexError, StopIteration) as e:
-            raise GsError("resposta inesperada do GitHub para o OptiScaler nightly (%s)" % type(e).__name__)
+            raise GsError(T("resposta inesperada do GitHub para o OptiScaler nightly (%s)") % type(e).__name__)
 
     def latest_anr(self):
         """(tag, {name, url, sums_url}) of ANR's newest add-on; uses the redirect when the API is rate-limited."""
@@ -433,6 +458,7 @@ class Core:
             rel = http_json("https://api.github.com/repos/%s/releases/latest" % ANR_REPO)
             tag = rel["tag_name"]
             assets = {a["name"]: a["browser_download_url"] for a in rel["assets"]}
+            sizes = {a["name"]: a.get("size") or 0 for a in rel["assets"]}
         except (GsError, KeyError, ValueError) as e:
             self.log("ANR release API failed (%s), using the redirect" % e)
             out = subprocess.run(
@@ -440,15 +466,16 @@ class Core:
                  "https://github.com/%s/releases/latest" % ANR_REPO],
                 env=_clean_env(), capture_output=True, timeout=40).stdout.decode().strip()
             if "/releases/tag/" not in out:
-                raise GsError("não foi possível consultar o release mais novo do ANR")
+                raise GsError(T("não foi possível consultar o release mais novo do ANR"))
             tag = unquote(out.rsplit("/", 1)[1])
             ver = tag[3:] if tag.startswith("FG-") else tag
             base = "https://github.com/%s/releases/download/%s/" % (ANR_REPO, tag)
             assets = {n: base + n for n in ("anr-fg-%s-addon.zip" % ver, "SHA256SUMS.txt")}
+            sizes = {}
         name = next((n for n in assets if re.fullmatch(r"anr-fg-.+-addon\.zip", n)), None)
         if not name or "SHA256SUMS.txt" not in assets:
-            raise GsError("o release %s do ANR não tem o pacote 'addon' ou o SHA256SUMS.txt" % tag)
-        return tag, {"name": name, "url": assets[name], "sums_url": assets["SHA256SUMS.txt"]}
+            raise GsError(T("o release %s do ANR não tem o pacote 'addon' ou o SHA256SUMS.txt") % tag)
+        return tag, {"name": name, "url": assets[name], "sums_url": assets["SHA256SUMS.txt"], "size": sizes.get(name, 0)}
 
     def _fetch_opti(self, tag, info):
         if self._has("opti", tag):
@@ -457,10 +484,10 @@ class Core:
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         archive = os.path.join(d, "pkg.7z")
-        download(info["url"], archive)
+        download(info["url"], archive, name="OptiScaler nightly", total=info.get("size"))
         if sha256(archive) != info["sha256"]:
             shutil.rmtree(d, ignore_errors=True)
-            raise GsError("o OptiScaler baixado não confere com o sha256 do release")
+            raise GsError(T("o OptiScaler baixado não confere com o sha256 do release"))
         write_json(os.path.join(d, ".ok"), {"tag": tag, "name": info["name"], "sha256": info["sha256"]})
         self.log("fetched OptiScaler %s" % tag)
 
@@ -477,17 +504,17 @@ class Core:
             if len(parts) == 2 and parts[1].lstrip("*") == info["name"]:
                 want = parts[0].lower()
         if not want:
-            raise GsError("SHA256SUMS.txt não lista " + info["name"])
+            raise GsError(T("SHA256SUMS.txt não lista ") + info["name"])
         zpath = os.path.join(d, info["name"])
-        download(info["url"], zpath)
+        download(info["url"], zpath, name="ANR FG", total=info.get("size"))
         if sha256(zpath) != want:
             shutil.rmtree(d, ignore_errors=True)
-            raise GsError("o add-on do ANR baixado não confere com o SHA256 publicado")
+            raise GsError(T("o add-on do ANR baixado não confere com o SHA256 publicado"))
         safe_extract(zpath, d)
         os.remove(zpath)
         if not os.path.isfile(os.path.join(d, ANR_FOLDER, "dlssg", "nvngx_dlssg.dll")):
             shutil.rmtree(d, ignore_errors=True)
-            raise GsError("add-on sem nvngx_dlssg.dll: o formato do release do ANR mudou")
+            raise GsError(T("add-on sem nvngx_dlssg.dll: o formato do release do ANR mudou"))
         write_json(os.path.join(d, ".ok"), {"tag": tag, "sha256": want})
         self.log("fetched ANR add-on %s" % tag)
 
@@ -500,7 +527,7 @@ class Core:
             extract_7z(os.path.join(d, "pkg.7z"), tree)
             if not os.path.isfile(os.path.join(tree, "OptiScaler.dll")) or not os.path.isfile(os.path.join(tree, "OptiScaler.ini")):
                 shutil.rmtree(tree, ignore_errors=True)
-                raise GsError("OptiScaler nightly sem OptiScaler.dll/ini na raiz: o formato do pacote mudou")
+                raise GsError(T("OptiScaler nightly sem OptiScaler.dll/ini na raiz: o formato do pacote mudou"))
         return tree
 
     def _prune(self, st):
@@ -549,7 +576,7 @@ class Core:
             st = self.state()
             prev = st.get("prev") or {}
             if not (self._has("opti", prev.get("opti")) and self._has("addon", prev.get("anr"))):
-                raise GsError("não há versão anterior guardada")
+                raise GsError(T("não há versão anterior guardada"))
             st = self._save_state(opti=prev["opti"], anr=prev["anr"], prev={"opti": st["opti"], "anr": st["anr"]}, pinned=True)
             self._prune(st)
             return st
@@ -747,6 +774,8 @@ class Core:
             current = self._options_from_ini(os.path.join(exe_dir, "OptiScaler.ini"))
         re_engine = any(n.startswith("re_chunk_000.pak") for n in os.listdir(root))
         profile = self.profiles.lookup(acf["appid"], acf["name"])
+        if profile and profile.get("note"):
+            profile = dict(profile, note=T(profile["note"]))  # curated notes are written in Portuguese
         anticheat = bool(marks["anticheat"] or (profile and profile.get("anticheat")))
         if proton_ctx is None:
             roots = self.steam_roots()
@@ -797,7 +826,7 @@ class Core:
         for g in self.games():
             if g["appid"] == str(appid):
                 return g
-        raise GsError("jogo %s não encontrado" % appid)
+        raise GsError(T("jogo %s não encontrado") % appid)
 
     # ---- install / uninstall
 
@@ -830,13 +859,13 @@ class Core:
         tag = rel["tag_name"]
         asset = next((a for a in rel.get("assets", []) if re.match(r"^streamline-sdk-v[0-9.]+\.zip$", a["name"], re.I)), None)
         if not asset:
-            raise GsError("o release %s do Streamline não tem streamline-sdk-v*.zip" % tag)
+            raise GsError(T("o release %s do Streamline não tem streamline-sdk-v*.zip") % tag)
         cache_dir = self._dir("streamline", tag)
         if not os.path.isfile(os.path.join(cache_dir, ".ok")):
             shutil.rmtree(cache_dir, ignore_errors=True)
             os.makedirs(cache_dir, exist_ok=True)
             zpath = os.path.join(cache_dir, "release.zip")
-            download(asset["browser_download_url"], zpath)
+            download(asset["browser_download_url"], zpath, name="Streamline SDK", total=asset.get("size"))
             dlls = 0
             try:
                 with zipfile.ZipFile(zpath) as z:
@@ -859,7 +888,7 @@ class Core:
                     os.remove(zpath)
             if dlls == 0:
                 shutil.rmtree(cache_dir, ignore_errors=True)
-                raise GsError("nenhuma DLL encontrada em bin/x64 dentro do pacote Streamline")
+                raise GsError(T("nenhuma DLL encontrada em bin/x64 dentro do pacote Streamline"))
             write_json(os.path.join(cache_dir, ".ok"), {"tag": tag, "asset": asset["name"], "dlls": dlls})
             self.log("fetched Streamline SDK %s (%d DLLs)" % (tag, dlls))
 
@@ -877,9 +906,10 @@ class Core:
         rel = http_json("https://api.github.com/repos/%s/releases/latest" % MFG_REPO)
         tag = rel["tag_name"]
         assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+        sizes = {a["name"]: a.get("size") or 0 for a in rel.get("assets", [])}
         zip_name = next((n for n in assets if re.match(r"^MFGUnlocker-v?[0-9.]+\.zip$", n, re.I)), None)
         if not zip_name:
-            raise GsError("o release %s do MFG-Unlocker não tem MFGUnlocker-*.zip" % tag)
+            raise GsError(T("o release %s do MFG-Unlocker não tem MFGUnlocker-*.zip") % tag)
         cache_dir = self._dir("mfg_unlocker", tag)
         cached_dll = os.path.join(cache_dir, "MFGUnlocker.dll")
         if not (os.path.isfile(os.path.join(cache_dir, ".ok")) and os.path.isfile(cached_dll)):
@@ -897,10 +927,10 @@ class Core:
                         elif fname.lower() == "mfgunlocker.dll":
                             want_dll = parts[0].lower()
             zpath = os.path.join(cache_dir, zip_name)
-            download(assets[zip_name], zpath)
+            download(assets[zip_name], zpath, name="MFG Unlocker", total=sizes.get(zip_name))
             if want_zip and sha256(zpath) != want_zip:
                 shutil.rmtree(cache_dir, ignore_errors=True)
-                raise GsError("o MFG-Unlocker baixado não confere com o SHA256 publicado")
+                raise GsError(T("o MFG-Unlocker baixado não confere com o SHA256 publicado"))
             found = False
             try:
                 with zipfile.ZipFile(zpath) as z:
@@ -917,10 +947,10 @@ class Core:
                     os.remove(zpath)
             if not found:
                 shutil.rmtree(cache_dir, ignore_errors=True)
-                raise GsError("MFGUnlocker.dll não encontrado dentro de %s" % zip_name)
+                raise GsError(T("MFGUnlocker.dll não encontrado dentro de %s") % zip_name)
             if want_dll and sha256(cached_dll) != want_dll:
                 shutil.rmtree(cache_dir, ignore_errors=True)
-                raise GsError("MFGUnlocker.dll extraído não confere com o SHA256 publicado")
+                raise GsError(T("MFGUnlocker.dll extraído não confere com o SHA256 publicado"))
             write_json(os.path.join(cache_dir, ".ok"), {"tag": tag, "asset": zip_name, "sha256": sha256(cached_dll)})
             self.log("fetched MFG-Unlocker %s" % tag)
 
@@ -940,18 +970,19 @@ class Core:
         tag = rel["tag_name"]
         if state.get("reframework") == tag and os.path.isfile(dest):
             return tag
-        url = next((a["browser_download_url"] for a in rel["assets"] if a["name"] == "REFramework.zip"), None)
+        asset = next((a for a in rel["assets"] if a["name"] == "REFramework.zip"), None)
+        url = asset and asset.get("browser_download_url")
         if not url:
-            raise GsError("o nightly do REFramework não tem REFramework.zip")
+            raise GsError(T("o nightly do REFramework não tem REFramework.zip"))
         tmp = os.path.join(self.data, "ref_tmp")
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
         try:
             zpath = os.path.join(tmp, "REFramework.zip")
-            download(url, zpath)
+            download(url, zpath, name="REFramework", total=asset.get("size"))
             with zipfile.ZipFile(zpath) as z:
                 if "dinput8.dll" not in z.namelist():
-                    raise GsError("REFramework.zip sem dinput8.dll")
+                    raise GsError(T("REFramework.zip sem dinput8.dll"))
                 with z.open("dinput8.dll") as src, open(dest + ".new", "wb") as out:
                     shutil.copyfileobj(src, out)
             os.replace(dest + ".new", dest)
@@ -980,7 +1011,7 @@ class Core:
         for name, digest in originals.items():
             src = os.path.join(old, name)
             if not os.path.isfile(src) or sha256(src) != digest:
-                raise GsError("o backup de %s da instalação anterior não confere; nada foi alterado" % name)
+                raise GsError(T("o backup de %s da instalação anterior não confere; nada foi alterado") % name)
         for name in originals:
             shutil.copy2(os.path.join(old, name), os.path.join(backup, name))
         return proxy, originals
@@ -991,15 +1022,15 @@ class Core:
         opts = self.options_for(appid, dict(g["options"], **(override or {})))
         st = self.state()
         if not self.ready(st):
-            raise GsError("os pacotes ainda não foram baixados; use 'Buscar atualização'")
+            raise GsError(T("os pacotes ainda não foram baixados; use 'Buscar atualização'"))
         src = self._opti_tree(st["opti"])
         addon = os.path.join(self._dir("addon", st["anr"]), ANR_FOLDER)
         game = g["exe_dir"]
         busy = self._running(game)
         if busy:
-            raise GsError("feche o jogo primeiro (%s está em execução)" % busy)
+            raise GsError(T("feche o jogo primeiro (%s está em execução)") % busy)
         if g["foreign"]:
-            raise GsError("este jogo já tem um OptiScaler que não foi instalado pelo plugin; remova-o antes")
+            raise GsError(T("este jogo já tem um OptiScaler que não foi instalado pelo plugin; remova-o antes"))
         opti = os.path.join(game, "OptiScaler")
         backup = os.path.join(opti, "greenscaler_backup")
         meta_path = os.path.join(opti, "greenscaler.json")
@@ -1021,7 +1052,7 @@ class Core:
                 old_dst = os.path.join(game, old_proxy)
                 if old_proxy in originals:
                     if sha256(os.path.join(backup, old_proxy)) != originals[old_proxy]:
-                        raise GsError("o backup de %s não confere; troca de proxy cancelada" % old_proxy)
+                        raise GsError(T("o backup de %s não confere; troca de proxy cancelada") % old_proxy)
                     copy_over(os.path.join(backup, old_proxy), old_dst)
                     originals.pop(old_proxy, None)
                 elif os.path.lexists(old_dst):
@@ -1030,7 +1061,7 @@ class Core:
                 if os.path.exists(new_dst) and proxy not in originals:
                     shutil.copy2(new_dst, os.path.join(backup, proxy))
                     if sha256(os.path.join(backup, proxy)) != sha256(new_dst):
-                        raise GsError("o backup de %s não confere" % proxy)
+                        raise GsError(T("o backup de %s não confere") % proxy)
                     originals[proxy] = sha256(new_dst)
                 meta["originals"] = originals
         elif g["legacy"]:
@@ -1049,11 +1080,11 @@ class Core:
                 if os.path.exists(path):
                     shutil.copy2(path, os.path.join(backup, name))
                     if sha256(os.path.join(backup, name)) != sha256(path):
-                        raise GsError("o backup de %s não confere" % name)
+                        raise GsError(T("o backup de %s não confere") % name)
                     originals[name] = sha256(path)
             meta = {"originals": originals}
         if proxy not in PROXIES:
-            raise GsError("proxy inválido no registro: %s" % proxy)
+            raise GsError(T("proxy inválido no registro: %s") % proxy)
         # Written before anything is copied, so an install cut short can still be removed cleanly.
         meta.update({"layout": LAYOUT, "proxy": proxy, "root_files": meta.get("root_files", [])})
         write_json(meta_path, meta)
@@ -1098,7 +1129,7 @@ class Core:
                 # Something new in the archive's root: never write over a file of the game.
                 target = os.path.join(game, item)
                 if os.path.lexists(target) and item not in meta["root_files"]:
-                    warn.append("arquivo novo do OptiScaler ignorado: %s" % item)
+                    warn.append(T("arquivo novo do OptiScaler ignorado: %s") % item)
                     continue
                 copy_over(path, target)
                 if item not in meta["root_files"]:
@@ -1127,7 +1158,7 @@ class Core:
             try:
                 sl_tag = self._streamline(opti, meta)
             except (GsError, OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:
-                warn.append("o Streamline SDK falhou: %s" % e)
+                warn.append(T("o Streamline SDK falhou: %s") % e)
         else:
             if os.path.isdir(sl_dir):
                 shutil.rmtree(sl_dir, ignore_errors=True)
@@ -1139,7 +1170,7 @@ class Core:
             try:
                 mfg_tag = self._mfg_unlocker(opti, meta)
             except (GsError, OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:
-                warn.append("o MFG-Unlocker falhou: %s" % e)
+                warn.append(T("o MFG-Unlocker falhou: %s") % e)
         else:
             if os.path.lexists(mfg_asi):
                 os.remove(mfg_asi)
@@ -1150,7 +1181,7 @@ class Core:
             try:
                 ref_tag = self._reframework(g, meta)
             except (GsError, OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:
-                warn.append("o REFramework falhou: %s" % e)
+                warn.append(T("o REFramework falhou: %s") % e)
         if ref_tag:
             meta["reframework"] = ref_tag
         dinput8 = bool(meta.get("reframework_sha"))
@@ -1173,10 +1204,10 @@ class Core:
         game = g["exe_dir"]
         opti = os.path.join(game, "OptiScaler")
         if not g["installed"]:
-            raise GsError("não há instalação nossa neste jogo")
+            raise GsError(T("não há instalação nossa neste jogo"))
         busy = self._running(game)
         if busy:
-            raise GsError("feche o jogo primeiro (%s está em execução)" % busy)
+            raise GsError(T("feche o jogo primeiro (%s está em execução)") % busy)
         meta = read_json(os.path.join(opti, "greenscaler.json"), {}) or {}
         if g["managed"]:
             proxy, originals, backup = meta.get("proxy") or "dxgi.dll", meta.get("originals") or {}, os.path.join(opti, "greenscaler_backup")
@@ -1184,10 +1215,10 @@ class Core:
             rec = read_json(os.path.join(opti, "nr_fg_install.json"), {}) or {}
             proxy, originals, backup = rec.get("proxy") or "dxgi.dll", rec.get("originals") or {}, os.path.join(opti, "nr_fg_backup")
         if proxy not in PROXIES:
-            raise GsError("proxy inválido no registro: %s" % proxy)
+            raise GsError(T("proxy inválido no registro: %s") % proxy)
         for name in (proxy, "OptiScaler.ini"):
             if name in originals and sha256(os.path.join(backup, name)) != originals[name]:
-                raise GsError("o backup de %s não confere com o original; nada foi alterado" % name)
+                raise GsError(T("o backup de %s não confere com o original; nada foi alterado") % name)
         for name in (proxy, "OptiScaler.ini"):
             dst = os.path.join(game, name)
             if name in originals:

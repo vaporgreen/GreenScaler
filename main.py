@@ -2,7 +2,7 @@ import asyncio
 import os
 
 import decky
-from greenscaler import Core, GsError, merge_launch, strip_launch
+from greenscaler import Core, GsError, T, merge_launch, progress, set_lang, strip_launch
 
 
 class Plugin:
@@ -25,7 +25,7 @@ class Plugin:
             return {"ok": False, "error": str(e)}
         except Exception as e:  # reported to the UI instead of dying silently in the backend
             decky.logger.exception("unexpected error")
-            return {"ok": False, "error": "erro inesperado: %s" % e}
+            return {"ok": False, "error": T("erro inesperado: %s") % e}
 
     async def _background_update(self):
         await asyncio.sleep(20)
@@ -45,8 +45,14 @@ class Plugin:
                 "checked_at": st["checked_at"], "ready": self.core.ready(st),
                 "profiles": self.core.profiles_meta()}
 
-    async def get_state(self):
+    async def get_state(self, lang=None):
+        # Every panel refresh says which language Steam is in; errors and hints answer in it.
+        set_lang(lang)
         return await self._run(self._state)
+
+    async def get_progress(self):
+        # Answered on the event loop, not in the executor: the worker threads are the ones busy downloading.
+        return progress()
 
     async def get_protondb(self, appid):
         return await self._run(self.core.protondb, appid)

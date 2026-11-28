@@ -9,6 +9,8 @@ import re
 import time
 import unicodedata
 
+from .i18n import T
+
 PROFILES_URL = "https://raw.githubusercontent.com/vaporgreen/GreenScaler/main/py_modules/greenscaler/data/profiles.json"
 PROTONDB_URL = "https://www.protondb.com/api/v1/reports/summaries/%s.json"
 PROTONDB_TTL = 7 * 24 * 3600
@@ -206,25 +208,25 @@ def read_proton_mapping(steam_roots):
 def classify_proton(tool_name, custom_protons, is_default=False):
     """Assesses whether the game's assigned Proton is ready for FSR 4 / ANR FG."""
     fsr4_installed = [t for t in custom_protons if _FSR4_TOOL_RE.search(t)]
-    suggest = " / ".join(fsr4_installed[:2]) if fsr4_installed else "Proton-GE ou Proton-CachyOS"
+    suggest = " / ".join(fsr4_installed[:2]) if fsr4_installed else T("Proton-GE ou Proton-CachyOS")
 
     if not tool_name:
         return {
             "tool": None,
-            "label": "Padrão do Steam",
+            "label": T("Padrão do Steam"),
             "fsr4_ready": False,
             "level": "warn",
-            "hint": "Sem Proton customizado fixado. Para FSR 4, selecione %s em Propriedades → Compatibilidade." % suggest,
+            "hint": T("Sem Proton customizado fixado. Para FSR 4, selecione %s em Propriedades → Compatibilidade.") % suggest,
         }
 
-    suffix = " (padrão)" if is_default else ""
+    suffix = T(" (padrão)") if is_default else ""
     if _FSR4_TOOL_RE.search(tool_name):
         return {
             "tool": tool_name,
             "label": tool_name + suffix,
             "fsr4_ready": True,
             "level": "ok",
-            "hint": "Ótimo para FSR 4 e ANR FG.",
+            "hint": T("Ótimo para FSR 4 e ANR FG."),
         }
     if _EXPERIMENTAL_RE.search(tool_name):
         return {
@@ -232,7 +234,7 @@ def classify_proton(tool_name, custom_protons, is_default=False):
             "label": "Proton Experimental" + suffix,
             "fsr4_ready": True,
             "level": "ok",
-            "hint": "Experimental suporta vkd3d recente; se o FSR 4 não aparecer, teste %s." % suggest,
+            "hint": T("Experimental suporta vkd3d recente; se o FSR 4 não aparecer, teste %s.") % suggest,
         }
     if _OLD_PROTON_RE.search(tool_name):
         return {
@@ -240,14 +242,14 @@ def classify_proton(tool_name, custom_protons, is_default=False):
             "label": tool_name + suffix,
             "fsr4_ready": False,
             "level": "warn",
-            "hint": "Pode não ter suporte completo ao FSR 4. Recomendado: %s." % suggest,
+            "hint": T("Pode não ter suporte completo ao FSR 4. Recomendado: %s.") % suggest,
         }
     return {
         "tool": tool_name,
         "label": tool_name + suffix,
         "fsr4_ready": True,
         "level": "info",
-        "hint": "Compatibilidade customizada detectada.",
+        "hint": T("Compatibilidade customizada detectada."),
     }
 
 
