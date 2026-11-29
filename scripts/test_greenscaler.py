@@ -123,6 +123,48 @@ def test_launch_and_ini_overrides():
     assert "Fsr4Model=3" in out
 
 
+def test_frame_generation_engines():
+    """ANR, XeMFG and DLSS MFG each write their own [FrameGen] wiring, and switching back undoes the switch."""
+    from greenscaler.core import ini_get, wants_mfg_unlocker, wants_streamline
+
+    ini = ("[FrameGen]\nFGInput = auto\nFGOutput = DLSSG\nFGNvngxReplacement = auto\nDisableHudless = auto\n"
+           "[XeFG]\nInterpolationCount = auto\n[DLSSG]\nOverrideInterpolationCount = auto\n"
+           "[Plugins]\nLoadAsiPlugins = auto\n")
+    get = lambda text, sec, key: ini_get(text, sec, key)
+
+    # No engine in the record (installs from before the choice existed) is ANR, and FGOutput is left alone.
+    anr = apply_options(ini, {"fg": "2"})
+    assert get(anr, "FrameGen", "FGInput") == "nvngxfg" and get(anr, "FrameGen", "FGOutput") == "DLSSG"
+    assert get(anr, "FrameGen", "FGNvngxReplacement") == "Apex Neural Rendering FG"
+    assert get(anr, "DLSSG", "OverrideInterpolationCount") == "2" and get(anr, "Plugins", "LoadAsiPlugins") == "auto"
+
+    xe = apply_options(ini, {"fg": "5", "fg_engine": "xefg"})
+    assert get(xe, "FrameGen", "FGInput") == "dlssg" and get(xe, "FrameGen", "FGOutput") == "xefg"
+    assert get(xe, "XeFG", "InterpolationCount") == "5" and get(xe, "DLSSG", "OverrideInterpolationCount") == "auto"
+    assert get(xe, "Plugins", "LoadAsiPlugins") == "true", "XeMFG is MFG Unlocker's: the plugin has to load"
+    assert get(apply_options(ini, {"fg": "1", "fg_engine": "xefg"}, dlssg_game=False), "FrameGen", "FGInput") == "upscaler"
+    assert get(apply_options(ini, {"fg": "game", "fg_engine": "xefg"}), "XeFG", "InterpolationCount") == "auto"
+
+    nv = apply_options(ini, {"fg": "3", "fg_engine": "dlssg"})
+    assert get(nv, "FrameGen", "FGInput") == "dlssg" and get(nv, "FrameGen", "FGOutput") == "dlssg"
+    assert get(nv, "FrameGen", "FGNvngxReplacement") == "None", "the real nvngx_dlssg, not a stand-in"
+    assert get(nv, "DLSSG", "OverrideInterpolationCount") == "3"
+
+    # XeMFG and back to ANR: the multiplier moves to the right section and the old output returns.
+    back = apply_options(xe, {"fg": "1", "fg_engine": "anr"}, restore_output="DLSSG")
+    assert get(back, "FrameGen", "FGOutput") == "DLSSG" and get(back, "FrameGen", "FGInput") == "nvngxfg"
+    assert get(back, "XeFG", "InterpolationCount") == "auto" and get(back, "DLSSG", "OverrideInterpolationCount") == "1"
+
+    off = apply_options(xe, {"fg": "off", "fg_engine": "xefg"})
+    assert get(off, "FrameGen", "FGInput") == "nofg" and get(off, "XeFG", "InterpolationCount") == "auto"
+
+    assert wants_mfg_unlocker({"fg": "1", "fg_engine": "xefg"}) and wants_mfg_unlocker({"fg": "1", "fg_engine": "dlssg"})
+    assert not wants_mfg_unlocker({"fg": "1", "fg_engine": "anr"}) and wants_mfg_unlocker({"fg": "1", "mfg_unlocker": True})
+    assert not wants_mfg_unlocker({"fg": "off", "fg_engine": "xefg"}), "frame generation off installs nothing extra"
+    assert wants_streamline({"fg": "1", "fg_engine": "dlssg"}) and not wants_streamline({"fg": "1", "fg_engine": "xefg"})
+    assert apply_options(ini, {"fg": "1", "fg_engine": "nonsense"}) == apply_options(ini, {"fg": "1"})
+
+
 def test_disk_scan_markers():
     with tempfile.TemporaryDirectory() as tmp:
         open(os.path.join(tmp, "Game.exe"), "wb").write(b"MZ" + b"\x00" * 100)
@@ -335,6 +377,7 @@ if __name__ == "__main__":
     test_normalize_and_lookup()
     test_proton_inspector()
     test_launch_and_ini_overrides()
+    test_frame_generation_engines()
     test_disk_scan_markers()
     test_i18n_catalog()
     print("ALL GREENSCALER TESTS PASSED!")

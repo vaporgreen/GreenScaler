@@ -59,6 +59,7 @@ DEFAULTS = {
     "fsr4": True,           # Dx12Upscaler=ffx + PROTON_FSR4_UPGRADE=1
     "fsr4_model": "auto",   # auto | 0 FP8 | 1 INT8 | 2 INT8 RDNA2 | 3 INT8 Lite
     "fg": "game",           # off | game (follow the game's menu) | 1..5 generated frames (2X..6X)
+    "fg_engine": "anr",     # anr (Apex, in DLSS-G's place) | xefg (XeMFG through MFG Unlocker) | dlssg (DLSS MFG, RTX)
     "proxy": "auto",        # auto (wiki/engine) | dxgi.dll | winmm.dll | version.dll
     "streamline": False,    # fetch NVIDIA-RTX/Streamline bin/x64/*.dll into OptiScaler/streamline/
     "mfg_unlocker": False,  # fetch dashdogy/MFG-Unlocker -> OptiScaler/plugins/MFGUnlocker.asi + LoadAsiPlugins=true
@@ -271,8 +272,31 @@ def ini_get(text, section, key):
     return None
 
 
-def apply_options(text, opts, extra_ini=None):
-    fg = opts.get("fg", "game")
+FG_ENGINES = ("anr", "xefg", "dlssg")
+
+
+def fg_engine(opts):
+    """Which generator makes the frames. Records from before 0.6.1 have no such key and mean ANR."""
+    engine = str(opts.get("fg_engine") or "anr")
+    return engine if engine in FG_ENGINES else "anr"
+
+
+def wants_mfg_unlocker(opts):
+    """XeMFG and DLSS MFG are MFG Unlocker's work, so picking either one installs it."""
+    return bool(opts.get("mfg_unlocker")) or (fg_engine(opts) != "anr" and str(opts.get("fg")) != "off")
+
+
+def wants_streamline(opts):
+    """OptiScaler's DLSSG output needs the Streamline DLLs beside it."""
+    return bool(opts.get("streamline")) or (fg_engine(opts) == "dlssg" and str(opts.get("fg")) != "off")
+
+
+def apply_options(text, opts, extra_ini=None, dlssg_game=True, restore_output=None):
+    """`dlssg_game`: the game has its own DLSS Frame Generation to take inputs from.
+    `restore_output`: the FGOutput the ini had before XeMFG or DLSS MFG changed it, put back when ANR returns."""
+    fg = str(opts.get("fg", "game"))
+    engine = fg_engine(opts)
+    count = fg if fg in ("1", "2", "3", "4", "5") else "auto"
     if opts.get("fsr4"):
         text = ini_set(text, "Upscalers", "Dx12Upscaler", "ffx")
         model = str(opts.get("fsr4_model", "auto"))
@@ -280,14 +304,31 @@ def apply_options(text, opts, extra_ini=None):
     if fg == "off":
         text = ini_set(text, "FrameGen", "FGInput", "nofg")
         text = ini_set(text, "DLSSG", "OverrideInterpolationCount", "auto")
+        text = ini_set(text, "XeFG", "InterpolationCount", "auto")
+    elif engine == "xefg":
+        # MFG Unlocker's "XeMFG with OptiScaler": XeFG is the output and the plugin lifts its count to 6X.
+        # Without DLSS-G in the game the only inputs left are the upscaler's.
+        text = ini_set(text, "FrameGen", "FGInput", "dlssg" if dlssg_game else "upscaler")
+        text = ini_set(text, "FrameGen", "FGOutput", "xefg")
+        text = ini_set(text, "XeFG", "InterpolationCount", count)
+        text = ini_set(text, "DLSSG", "OverrideInterpolationCount", "auto")
+    elif engine == "dlssg":
+        # NVIDIA's own generator: no stand-in for nvngx_dlssg, and the multiplier goes to Streamline.
+        text = ini_set(text, "FrameGen", "FGInput", "dlssg")
+        text = ini_set(text, "FrameGen", "FGOutput", "dlssg")
+        text = ini_set(text, "FrameGen", "FGNvngxReplacement", "None")
+        text = ini_set(text, "DLSSG", "OverrideInterpolationCount", count)
+        text = ini_set(text, "XeFG", "InterpolationCount", "auto")
     else:
         text = ini_set(text, "FrameGen", "FGInput", "nvngxfg")
+        if restore_output is not None:
+            text = ini_set(text, "FrameGen", "FGOutput", restore_output)
         text = ini_set(text, "FrameGen", "FGNvngxReplacement", ANR_FOLDER)
         # ANR FG draws the HUD over the HUD-less color; OptiScaler must not strip it (ANR's add-on sets this too)
         text = ini_set(text, "FrameGen", "DisableHudless", "false")
-        count = str(fg) if str(fg) in ("1", "2", "3", "4", "5") else "auto"
         text = ini_set(text, "DLSSG", "OverrideInterpolationCount", count)
-    if opts.get("mfg_unlocker"):
+        text = ini_set(text, "XeFG", "InterpolationCount", "auto")
+    if wants_mfg_unlocker(opts):
         text = ini_set(text, "Plugins", "LoadAsiPlugins", "true")
     if opts.get("profile_tweaks", True) and isinstance(extra_ini, dict):
         for section, kv in extra_ini.items():
@@ -438,6 +479,7 @@ class Core:
             opts.update(override)
         opts["fg"] = str(opts["fg"])
         opts["fsr4_model"] = str(opts["fsr4_model"])
+        opts["fg_engine"] = fg_engine(opts)
         return opts
 
     def _remember(self, appid, opts):
@@ -1236,12 +1278,21 @@ class Core:
         extra_ini = profile.get("ini") if opts.get("profile_tweaks", True) else None
         extra_env = dict(profile.get("env") or {}) if opts.get("profile_tweaks", True) else {}
         extra_args = list(profile.get("launch_args") or []) if opts.get("profile_tweaks", True) else []
+        # XeMFG and DLSS MFG take over FGOutput; what was there is kept so going back to ANR puts it back.
+        restore_output = None
+        if fg_engine(opts) == "anr" or str(opts.get("fg")) == "off":
+            if str(opts.get("fg")) != "off":
+                restore_output = meta.pop("fg_output_before", None)
+        elif "fg_output_before" not in meta:
+            meta["fg_output_before"] = ini_get(base, "FrameGen", "FGOutput") or "auto"
+        dlssg_game = bool(g.get("has_dlssg") or profile.get("streamline"))
         with open(ini_path, "wb") as f:
-            f.write(apply_options(base, opts, extra_ini=extra_ini).encode("latin-1"))
+            f.write(apply_options(base, opts, extra_ini=extra_ini, dlssg_game=dlssg_game,
+                                  restore_output=restore_output).encode("latin-1"))
 
         sl_tag = None
         sl_dir = os.path.join(opti, "streamline")
-        if opts.get("streamline"):
+        if wants_streamline(opts):
             try:
                 sl_tag = self._streamline(opti, meta)
             except (GsError, OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:
@@ -1253,7 +1304,7 @@ class Core:
 
         mfg_tag = None
         mfg_asi = os.path.join(opti, "plugins", "MFGUnlocker.asi")
-        if opts.get("mfg_unlocker"):
+        if wants_mfg_unlocker(opts):
             try:
                 mfg_tag = self._mfg_unlocker(opti, meta)
             except (GsError, OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:

@@ -32,6 +32,7 @@ interface Options {
   fsr4: boolean;
   fsr4_model: string;
   fg: string;
+  fg_engine?: string;
   proxy: string;
   streamline: boolean;
   mfg_unlocker: boolean;
@@ -165,6 +166,16 @@ const fgNotches = (L: Strings) =>
     label,
     value: i,
   }));
+
+// Who generates the frames. ANR stands in for the game's DLSS-G; the other two are MFG Unlocker's routes, and
+// choosing one installs it. Records from before the choice existed have no engine and mean ANR.
+const engineChoices = (L: Strings) => [
+  { data: "anr", label: "Apex (ANR FG)" },
+  { data: "xefg", label: "XeMFG (MFG Unlocker)" },
+  { data: "dlssg", label: L.engineDlssg },
+];
+
+const engineOf = (o: Options) => (o.fg_engine === "xefg" || o.fg_engine === "dlssg" ? o.fg_engine : "anr");
 
 const modelChoices = (L: Strings) => [
   { data: "auto", label: L.modelAuto },
@@ -340,6 +351,7 @@ function optionsKey(o: Options): string {
     Boolean(o.fsr4),
     o.fsr4_model ?? "auto",
     String(o.fg),
+    engineOf(o),
     o.proxy ?? "auto",
     Boolean(o.streamline),
     Boolean(o.mfg_unlocker),
@@ -779,7 +791,7 @@ function Content() {
     ? [
         (opts.proxy ?? "auto") !== "auto" && opts.proxy,
         opts.streamline && "Streamline SDK",
-        opts.mfg_unlocker && "MFG Unlocker",
+        engineOf(opts) === "anr" && opts.mfg_unlocker && "MFG Unlocker",
         hasExtraTweaks(game?.profile ?? null) && opts.profile_tweaks === false && L.advancedTweaksOff,
       ].filter(Boolean)
     : [];
@@ -935,6 +947,23 @@ function Content() {
             </PanelSectionRow>
           )}
           <PanelSectionRow>
+            <DropdownItem
+              label={L.fgEngine}
+              menuLabel={L.fgEngine}
+              description={
+                engineOf(opts) === "xefg"
+                  ? L.engineXefgDesc
+                  : engineOf(opts) === "dlssg"
+                    ? L.engineDlssgDesc
+                    : L.engineAnrDesc
+              }
+              layout="below"
+              rgOptions={engineChoices(L)}
+              selectedOption={engineOf(opts)}
+              onChange={(o) => setOpt({ fg_engine: o.data })}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
             <SliderField
               label={L.fg}
               description={<Lines items={[String(opts.fg) === "game" && L.fgGame, L.fgDesc]} />}
@@ -1000,14 +1029,16 @@ function Content() {
                   onChange={(v) => setOpt({ streamline: v })}
                 />
               </PanelSectionRow>
-              <PanelSectionRow>
-                <ToggleField
-                  label={L.mfg}
-                  description={L.mfgDesc}
-                  checked={Boolean(opts.mfg_unlocker)}
-                  onChange={(v) => setOpt({ mfg_unlocker: v })}
-                />
-              </PanelSectionRow>
+              {engineOf(opts) === "anr" && (
+                <PanelSectionRow>
+                  <ToggleField
+                    label={L.mfg}
+                    description={L.mfgDesc}
+                    checked={Boolean(opts.mfg_unlocker)}
+                    onChange={(v) => setOpt({ mfg_unlocker: v })}
+                  />
+                </PanelSectionRow>
+              )}
               {hasExtraTweaks(game.profile) && (
                 <PanelSectionRow>
                   <ToggleField

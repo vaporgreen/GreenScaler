@@ -1,6 +1,6 @@
 {
   "name": "decky-greenscaler",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "OptiScaler + ANR FG installer for Proton games, with FSR 4 by default",
   "type": "module",
   "scripts": {

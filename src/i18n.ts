@@ -81,7 +81,14 @@ const pt = {
   options: "Opções",
   fsr4Desc: "Exige Proton-GE ou Proton-CachyOS",
   fsr4Model: "Modelo do FSR 4",
-  fg: "Geração de quadros (ANR)",
+  fgEngine: "Geração de quadros",
+  engineDlssg: "DLSS MFG (NVIDIA RTX)",
+  engineAnrDesc: "Entra no lugar do DLSS Frame Generation do jogo. Funciona em qualquer GPU.",
+  engineXefgDesc:
+    "XeSS Frame Generation até 6X em AMD, Intel e NVIDIA. Instala o MFG Unlocker. Só jogos DirectX 12; sem DLSS-G no jogo, a interface pode tremer.",
+  engineDlssgDesc:
+    "O DLSS Multi Frame Generation da NVIDIA, em RTX 20 a 50. Instala o MFG Unlocker e o Streamline. O jogo precisa ter DLSS Frame Generation. Experimental nas RTX 30.",
+  fg: "Multiplicador",
   fgDesc: "Em portáteis, acima de 2X o custo de GPU costuma não compensar",
   proxyDesc: "Automático usa a recomendação da Wiki ou detecta DX12/Vulkan",
   streamline: "Streamline SDK (DLSSG via SL)",
@@ -89,7 +96,7 @@ const pt = {
     "Baixa as DLLs NVIDIA Streamline para OptiScaler/streamline/ (ex.: Dawnwalker; desligue o VSync no jogo)",
   mfg: "MFG Unlocker (plugin ASI)",
   mfgDesc:
-    "Instala dashdogy/MFG-Unlocker em OptiScaler/plugins/MFGUnlocker.asi (XeMFG até 6X + aba MFG Unlocker no menu Insert)",
+    "Carrega o dashdogy/MFG-Unlocker como plugin do OptiScaler: aba MFG Unlocker no menu Insert, sem trocar o gerador de quadros",
   profileTweaks: "Ajustes do perfil (Wiki / Proton)",
   refExisting: "Já existe um dinput8.dll no jogo; ele não será trocado",
   refNeeded: "Jogo RE Engine: sem ele o jogo pode fechar sozinho",
@@ -210,7 +217,14 @@ const en: Strings = {
   options: "Options",
   fsr4Desc: "Needs Proton-GE or Proton-CachyOS",
   fsr4Model: "FSR 4 model",
-  fg: "Frame generation (ANR)",
+  fgEngine: "Frame generation",
+  engineDlssg: "DLSS MFG (NVIDIA RTX)",
+  engineAnrDesc: "Takes the place of the game's DLSS Frame Generation. Works on any GPU.",
+  engineXefgDesc:
+    "XeSS Frame Generation up to 6X on AMD, Intel and NVIDIA. Installs MFG Unlocker. DirectX 12 games only; without DLSS-G in the game the interface may flicker.",
+  engineDlssgDesc:
+    "NVIDIA's DLSS Multi Frame Generation, on RTX 20 to 50. Installs MFG Unlocker and Streamline. The game needs DLSS Frame Generation. Experimental on RTX 30.",
+  fg: "Multiplier",
   fgDesc: "On handhelds, anything above 2X usually costs more GPU time than it gives back",
   proxyDesc: "Automatic follows the Wiki recommendation or detects DX12/Vulkan",
   streamline: "Streamline SDK (DLSSG via SL)",
@@ -218,7 +232,7 @@ const en: Strings = {
     "Downloads the NVIDIA Streamline DLLs to OptiScaler/streamline/ (e.g. Dawnwalker; turn VSync off in the game)",
   mfg: "MFG Unlocker (ASI plugin)",
   mfgDesc:
-    "Installs dashdogy/MFG-Unlocker to OptiScaler/plugins/MFGUnlocker.asi (XeMFG up to 6X + an MFG Unlocker tab in the Insert menu)",
+    "Loads dashdogy/MFG-Unlocker as an OptiScaler plugin: an MFG Unlocker tab in the Insert menu, without changing the frame generator",
   profileTweaks: "Profile tweaks (Wiki / Proton)",
   refExisting: "The game already has a dinput8.dll; it will not be replaced",
   refNeeded: "RE Engine game: without it the game may close on its own",
@@ -341,7 +355,14 @@ const es: Strings = {
   options: "Opciones",
   fsr4Desc: "Requiere Proton-GE o Proton-CachyOS",
   fsr4Model: "Modelo de FSR 4",
-  fg: "Generación de fotogramas (ANR)",
+  fgEngine: "Generación de fotogramas",
+  engineDlssg: "DLSS MFG (NVIDIA RTX)",
+  engineAnrDesc: "Ocupa el lugar del DLSS Frame Generation del juego. Funciona en cualquier GPU.",
+  engineXefgDesc:
+    "XeSS Frame Generation hasta 6X en AMD, Intel y NVIDIA. Instala MFG Unlocker. Solo juegos DirectX 12; sin DLSS-G en el juego, la interfaz puede parpadear.",
+  engineDlssgDesc:
+    "El DLSS Multi Frame Generation de NVIDIA, en RTX 20 a 50. Instala MFG Unlocker y Streamline. El juego necesita DLSS Frame Generation. Experimental en RTX 30.",
+  fg: "Multiplicador",
   fgDesc: "En portátiles, por encima de 2X el coste de GPU no suele compensar",
   proxyDesc: "Automático usa la recomendación de la Wiki o detecta DX12/Vulkan",
   streamline: "Streamline SDK (DLSSG vía SL)",
@@ -349,7 +370,7 @@ const es: Strings = {
     "Descarga las DLL de NVIDIA Streamline en OptiScaler/streamline/ (p. ej. Dawnwalker; desactiva VSync en el juego)",
   mfg: "MFG Unlocker (plugin ASI)",
   mfgDesc:
-    "Instala dashdogy/MFG-Unlocker en OptiScaler/plugins/MFGUnlocker.asi (XeMFG hasta 6X + pestaña MFG Unlocker en el menú Insert)",
+    "Carga dashdogy/MFG-Unlocker como plugin de OptiScaler: pestaña MFG Unlocker en el menú Insert, sin cambiar el generador de fotogramas",
   profileTweaks: "Ajustes del perfil (Wiki / Proton)",
   refExisting: "El juego ya tiene un dinput8.dll; no se reemplazará",
   refNeeded: "Juego RE Engine: sin él el juego puede cerrarse solo",
@@ -473,7 +494,14 @@ const ru: Strings = {
   options: "Параметры",
   fsr4Desc: "Нужен Proton-GE или Proton-CachyOS",
   fsr4Model: "Модель FSR 4",
-  fg: "Генерация кадров (ANR)",
+  fgEngine: "Генерация кадров",
+  engineDlssg: "DLSS MFG (NVIDIA RTX)",
+  engineAnrDesc: "Подменяет DLSS Frame Generation игры. Работает на любой видеокарте.",
+  engineXefgDesc:
+    "XeSS Frame Generation до 6X на AMD, Intel и NVIDIA. Устанавливает MFG Unlocker. Только игры на DirectX 12; без DLSS-G в игре интерфейс может мерцать.",
+  engineDlssgDesc:
+    "DLSS Multi Frame Generation от NVIDIA, на RTX 20–50. Устанавливает MFG Unlocker и Streamline. В игре должен быть DLSS Frame Generation. На RTX 30 экспериментально.",
+  fg: "Множитель",
   fgDesc: "На портативных устройствах выше 2X нагрузка на GPU обычно себя не оправдывает",
   proxyDesc: "Автоматически: по рекомендации Wiki или по определению DX12/Vulkan",
   streamline: "Streamline SDK (DLSSG через SL)",
@@ -481,7 +509,7 @@ const ru: Strings = {
     "Загружает DLL NVIDIA Streamline в OptiScaler/streamline/ (например, Dawnwalker; отключите VSync в игре)",
   mfg: "MFG Unlocker (плагин ASI)",
   mfgDesc:
-    "Ставит dashdogy/MFG-Unlocker в OptiScaler/plugins/MFGUnlocker.asi (XeMFG до 6X + вкладка MFG Unlocker в меню по Insert)",
+    "Загружает dashdogy/MFG-Unlocker как плагин OptiScaler: вкладка MFG Unlocker в меню по Insert, генератор кадров не меняется",
   profileTweaks: "Настройки профиля (Wiki / Proton)",
   refExisting: "В игре уже есть dinput8.dll; он не будет заменён",
   refNeeded: "Игра на RE Engine: без него игра может вылетать",
