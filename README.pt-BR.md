@@ -37,12 +37,15 @@
 - **MFG Unlocker (`MFGUnlocker.asi`):** toggle com 1 clique para instalar o `dashdogy/MFG-Unlocker` em `OptiScaler/plugins/` (libera **XeMFG até 6X** em GPUs AMD/NVIDIA/Intel + aba **MFG Unlocker** no menu `Insert` do OptiScaler).
 - **Quatro idiomas:** o painel, as mensagens de erro e as dicas de Proton seguem o idioma da interface da Steam: **Português (Brasil), English, Español e Русский** (qualquer outro cai no inglês).
 - **Atualização automática e retorno de versão:** busca versões novas no máximo a cada 6 horas, guarda o par anterior em cache e permite voltar com 1 clique.
+- **Atualiza a si mesmo:** quando sai uma versão nova do GreenScaler, o painel avisa e oferece **Atualizar o plugin**. O zip é baixado e conferido com o SHA-256 do release, e então entregue ao instalador do próprio Decky, que pede a sua confirmação. Jogos, configurações e pacotes já baixados ficam como estão.
 
 ## Instalação (Decky Loader)
 
 1. Baixe **`GreenScaler.zip`** na [última release](https://github.com/vaporgreen/GreenScaler/releases/latest).
 2. No Modo Jogo do SteamOS, vá em **Decky Loader → Configurações → Desenvolvedor → Instalar plugin a partir de um ZIP** e selecione `GreenScaler.zip`.
 3. Abra o **GreenScaler** no menu `...` (QAM), escolha o jogo, use **Baixar OptiScaler e ANR** uma vez (cerca de 80 MB) e depois **Instalar**.
+
+A partir da 0.6.0, as versões seguintes chegam pelo botão **Atualizar o plugin** do painel; o ZIP só é necessário na primeira vez.
 
 ## Requisitos
 
@@ -53,8 +56,11 @@
 
 ```sh
 npm install
-npm run build   # gera dist/index.js
+npm run build              # gera dist/index.js
+python3 scripts/package.py # gera out/GreenScaler.zip + SHA256SUMS.txt
 ```
+
+Os releases são feitos pelo CI: enviar uma tag `vX.Y.Z` igual à versão do `package.json` roda os testes e publica o zip.
 
 Testar o backend Python sem o Decky:
 

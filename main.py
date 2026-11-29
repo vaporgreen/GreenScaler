@@ -7,7 +7,8 @@ from greenscaler import Core, GsError, T, merge_launch, progress, set_lang, stri
 
 class Plugin:
     async def _main(self):
-        self.core = Core(decky.DECKY_USER_HOME, decky.DECKY_PLUGIN_RUNTIME_DIR, decky.logger.info)
+        self.core = Core(decky.DECKY_USER_HOME, decky.DECKY_PLUGIN_RUNTIME_DIR, decky.logger.info,
+                         plugin_dir=decky.DECKY_PLUGIN_DIR)
         self.loop = asyncio.get_event_loop()
         self.loop.create_task(self._background_update())
 
@@ -16,6 +17,7 @@ class Plugin:
 
     async def _uninstall(self):
         # Games keep their install: removing the plugin must not change game folders behind the user's back.
+        # Decky also runs this when it updates the plugin (it removes the old copy first), so it has to stay empty.
         pass
 
     async def _run(self, fn, *args):
@@ -37,13 +39,16 @@ class Plugin:
             applied = await self._run(self.core.apply_updates)
             if applied.get("updated"):
                 await decky.emit("gs_updated", "%s + ANR %s" % (res.get("opti"), res.get("anr")), applied["updated"])
+        newer = self.core.plugin_info()["latest"]
+        if newer:
+            await decky.emit("gs_plugin_update", newer)
 
     def _state(self):
         st = self.core.state()
         return {"ok": True, "games": self.core.games(), "settings": self.core.settings(),
                 "opti": st["opti"], "anr": st["anr"], "prev": st["prev"], "pinned": st["pinned"],
                 "checked_at": st["checked_at"], "ready": self.core.ready(st),
-                "profiles": self.core.profiles_meta()}
+                "profiles": self.core.profiles_meta(), "plugin": self.core.plugin_info()}
 
     async def get_state(self, lang=None):
         # Every panel refresh says which language Steam is in; errors and hints answer in it.
@@ -53,6 +58,9 @@ class Plugin:
     async def get_progress(self):
         # Answered on the event loop, not in the executor: the worker threads are the ones busy downloading.
         return progress()
+
+    async def fetch_plugin(self):
+        return await self._run(self.core.fetch_plugin)
 
     async def get_protondb(self, appid):
         return await self._run(self.core.protondb, appid)

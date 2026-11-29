@@ -117,6 +117,8 @@ interface State {
   checked_at?: number;
   ready: boolean;
   profiles?: ProfilesMeta;
+  // `latest` is only set when the newest release is ahead of the plugin that is installed.
+  plugin?: { current: string; latest: string | null };
 }
 
 // The download running in the backend, read from the size of the file being written.
@@ -142,6 +144,10 @@ interface Result {
 // The backend answers in the language it was last told, so every state fetch carries it.
 const getState = callable<[lang: string], State>("get_state");
 const getProgress = callable<[], Progress>("get_progress");
+const fetchPlugin = callable<
+  [],
+  { ok: boolean; error?: string; path?: string; version?: string; sha256?: string }
+>("fetch_plugin");
 const getProtonDB = callable<[appid: string], ProtonDBInfo>("get_protondb");
 const checkUpdate = callable<[], Result>("check_update");
 const rollback = callable<[], Result>("rollback");
@@ -244,7 +250,7 @@ function contextApp(): string | null {
   return null;
 }
 
-type BusyKind = "download" | "check" | "rollback" | "install" | "uninstall";
+type BusyKind = "download" | "check" | "rollback" | "install" | "uninstall" | "selfupdate";
 
 // It also outlives the panel on purpose: an install keeps running when the menu closes or a confirmation takes the
 // screen, and the panel that comes back has to find the same busy button and the same progress.
@@ -676,6 +682,27 @@ function Content() {
       notify("GreenScaler", L.rolledBack(r.opti + " + ANR " + r.anr));
     });
 
+  // The plugin folder belongs to Decky, so Decky does the swap: the backend downloads the release and checks it,
+  // and Decky's own installer takes that file, asks the user, replaces the plugin and loads the new one.
+  const onSelfUpdate = () =>
+    run("selfupdate", L.selfDownloading, async () => {
+      const r = await fetchPlugin();
+      if (!r.ok || !r.path) return notify("GreenScaler", r.error ?? L.failed);
+      try {
+        // 2 is Decky's "update" install type, which only changes the wording of its prompt.
+        await (window as any).DeckyBackend.call(
+          "utilities/install_plugin",
+          "file://" + r.path,
+          "GreenScaler",
+          r.version,
+          r.sha256,
+          2
+        );
+      } catch {
+        notify("GreenScaler", L.selfManual);
+      }
+    });
+
   const onAutoUpdate = async (v: boolean) => {
     // The switch answers at once; the refresh below puts back the stored value if saving failed.
     update({ state: { ...state, settings: { ...state.settings, auto_update: v, auto_apply: v } } });
@@ -778,6 +805,24 @@ function Content() {
 
   return (
     <>
+      {state.plugin?.latest && (
+        <PanelSection>
+          <PanelSectionRow>
+            <Field
+              label={L.pluginNew(state.plugin.latest)}
+              icon={<FaInfoCircle />}
+              bottomSeparator="none"
+              description={L.selfHint}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={!!busy} onClick={onSelfUpdate}>
+              {face("selfupdate", L.btnSelfUpdate)}
+            </ButtonItem>
+          </PanelSectionRow>
+          {bar("selfupdate")}
+        </PanelSection>
+      )}
       <PanelSection>
         {state.games.length === 0 && (
           <PanelSectionRow>
@@ -1018,6 +1063,11 @@ function Content() {
       )}
 
       <PanelSection title={L.versions}>
+        {state.plugin?.current && (
+          <PanelSectionRow>
+            <Field label="GreenScaler" bottomSeparator="none" description={state.plugin.current} />
+          </PanelSectionRow>
+        )}
         <PanelSectionRow>
           <Field
             label="OptiScaler nightly"
@@ -1078,6 +1128,10 @@ export default definePlugin(() => {
     notify("GreenScaler", strings().autoApplied(version, games.join(", ")));
   });
 
+  const pluginListener = addEventListener<[version: string]>("gs_plugin_update", (version) => {
+    notify("GreenScaler", strings().pluginToast(version));
+  });
+
   return {
     name: "GreenScaler",
     titleView: <div className={staticClasses.Title}>GreenScaler</div>,
@@ -1085,6 +1139,7 @@ export default definePlugin(() => {
     icon: <FaLeaf />,
     onDismount() {
       removeEventListener("gs_updated", listener);
+      removeEventListener("gs_plugin_update", pluginListener);
     },
   };
 });

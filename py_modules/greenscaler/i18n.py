@@ -118,6 +118,36 @@ MESSAGES = {
         "OptiScaler nightly sin OptiScaler.dll/ini en la raíz: cambió el formato del paquete",
         "в корне ночной сборки OptiScaler нет OptiScaler.dll/ini: формат пакета изменился",
     ),
+    "resposta inesperada do GitHub para o GreenScaler (%s)": (
+        "unexpected answer from GitHub for GreenScaler (%s)",
+        "respuesta inesperada de GitHub para GreenScaler (%s)",
+        "неожиданный ответ GitHub для GreenScaler (%s)",
+    ),
+    "o release %s do GreenScaler não tem GreenScaler.zip": (
+        "GreenScaler release %s has no GreenScaler.zip",
+        "el release %s de GreenScaler no tiene GreenScaler.zip",
+        "в релизе GreenScaler %s нет GreenScaler.zip",
+    ),
+    "o release %s do GreenScaler veio sem sha256": (
+        "GreenScaler release %s came without a sha256",
+        "el release %s de GreenScaler vino sin sha256",
+        "релиз GreenScaler %s пришёл без sha256",
+    ),
+    "não há versão nova do GreenScaler": (
+        "there is no newer GreenScaler version",
+        "no hay una versión más nueva de GreenScaler",
+        "новой версии GreenScaler нет",
+    ),
+    "o GreenScaler baixado não confere com o sha256 do release": (
+        "the downloaded GreenScaler does not match the release's sha256",
+        "el GreenScaler descargado no coincide con el sha256 del release",
+        "скачанный GreenScaler не совпадает с sha256 релиза",
+    ),
+    "o pacote do GreenScaler não tem o formato esperado (%s)": (
+        "the GreenScaler package is not in the expected format (%s)",
+        "el paquete de GreenScaler no tiene el formato esperado (%s)",
+        "пакет GreenScaler имеет неожиданный формат (%s)",
+    ),
     "não há versão anterior guardada": (
         "there is no previous version stored",
         "no hay una versión anterior guardada",

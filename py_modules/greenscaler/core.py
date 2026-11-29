@@ -32,6 +32,9 @@ OPTI_REPO = "optiscaler/OptiScaler-nightly"
 REF_REPO = "praydog/REFramework-nightly"
 SL_REPO = "NVIDIA-RTX/Streamline"
 MFG_REPO = "dashdogy/MFG-Unlocker"
+SELF_REPO = "vaporgreen/GreenScaler"
+SELF_ASSET = "GreenScaler.zip"
+SELF_NAME = "GreenScaler"  # plugin.json's name, which is also the folder inside the zip
 ANR_FOLDER = "Apex Neural Rendering FG"
 PROXIES = ("dxgi.dll", "winmm.dll", "version.dll")
 LAYOUT = 2  # 1 was ANR's "full" package (0.1.0); 2 is OptiScaler nightly + the ANR add-on
@@ -190,6 +193,31 @@ def safe_extract(zip_path, dest):
             if target != root and not target.startswith(root + os.sep):
                 raise GsError(T("pacote com caminho inválido: ") + info.filename)
         z.extractall(root)
+
+
+def version_tuple(text):
+    """ "v0.6.0" -> (0, 6, 0). Something unreadable gives (), which sorts below every real version. """
+    return tuple(int(n) for n in re.findall(r"\d+", str(text or ""))[:4])
+
+
+def check_plugin_zip(zip_path, version):
+    """Refuses a package Decky should not unpack: it extracts into the folder that holds every plugin, as root,
+    so nothing may land outside ours, and what lands there has to be this plugin at the version announced."""
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            names = z.namelist()
+            prefix = SELF_NAME + "/"
+            if not names or any(not n.startswith(prefix) or ".." in n.split("/") or "\\" in n for n in names):
+                raise ValueError("member outside the plugin folder")
+            for needed in ("plugin.json", "package.json", "main.py", "dist/index.js"):
+                if prefix + needed not in names:
+                    raise ValueError("missing " + needed)
+            if json.loads(z.read(prefix + "plugin.json").decode("utf-8")).get("name") != SELF_NAME:
+                raise ValueError("another plugin's manifest")
+            if str(json.loads(z.read(prefix + "package.json").decode("utf-8")).get("version")) != str(version):
+                raise ValueError("version does not match the release")
+    except (ValueError, KeyError, OSError, zipfile.BadZipFile) as e:
+        raise GsError(T("o pacote do GreenScaler não tem o formato esperado (%s)") % e)
 
 
 def is_handheld():
@@ -355,9 +383,10 @@ def strip_launch(existing, dinput8, prev_env=None, prev_args=None):
 # ---------------------------------------------------------------- the core
 
 class Core:
-    def __init__(self, home, data_dir, log=None):
+    def __init__(self, home, data_dir, log=None, plugin_dir=None):
         self.home = home
         self.data = data_dir
+        self.plugin_dir = plugin_dir
         self.log = log or (lambda msg: None)
         for sub in ("opti", "addon"):
             os.makedirs(os.path.join(self.data, sub), exist_ok=True)
@@ -421,7 +450,8 @@ class Core:
     def state(self):
         st = read_json(self.state_path, {}) or {}
         return {"opti": st.get("opti"), "anr": st.get("anr"), "prev": st.get("prev"),
-                "pinned": bool(st.get("pinned")), "checked_at": st.get("checked_at", 0)}
+                "pinned": bool(st.get("pinned")), "checked_at": st.get("checked_at", 0),
+                "plugin": st.get("plugin")}
 
     def _save_state(self, **kw):
         st = self.state()
@@ -568,7 +598,64 @@ class Core:
                 self.profiles.refresh(_curl)
             except Exception as e:
                 self.log("profiles DB refresh skipped: %s" % e)
-            return dict(st, changed=changed)
+            try:
+                self.check_plugin()
+            except Exception as e:
+                self.log("plugin release check skipped: %s" % e)
+            return dict(self.state(), changed=changed)
+
+    # ---- the plugin's own updates. Decky owns the plugin folder and does the install; this side finds the release,
+    # downloads the zip and proves it is the published one before handing it over.
+
+    def plugin_version(self):
+        pkg = read_json(os.path.join(self.plugin_dir, "package.json"), {}) if self.plugin_dir else {}
+        return str((pkg or {}).get("version") or "")
+
+    def plugin_info(self):
+        """{current, latest}: latest is only set when the last release seen is newer than what is installed."""
+        cur = self.plugin_version()
+        seen = self.state().get("plugin") or {}
+        newer = bool(cur and seen.get("version")) and version_tuple(seen["version"]) > version_tuple(cur)
+        return {"current": cur, "latest": seen["version"] if newer else None}
+
+    def check_plugin(self):
+        try:
+            rel = http_json("https://api.github.com/repos/%s/releases/latest" % SELF_REPO)
+            tag = rel["tag_name"]
+            asset = next((a for a in rel["assets"] if a["name"] == SELF_ASSET), None)
+        except (KeyError, ValueError, TypeError) as e:
+            raise GsError(T("resposta inesperada do GitHub para o GreenScaler (%s)") % type(e).__name__)
+        if not asset:
+            raise GsError(T("o release %s do GreenScaler não tem GreenScaler.zip") % tag)
+        digest = asset.get("digest") or ""
+        url = asset.get("browser_download_url") or ""
+        if not digest.startswith("sha256:") or not url.startswith("https://github.com/%s/releases/download/" % SELF_REPO):
+            raise GsError(T("o release %s do GreenScaler veio sem sha256") % tag)
+        info = {"version": tag.lstrip("vV"), "url": url, "sha256": digest[7:].lower(), "size": asset.get("size") or 0}
+        self._save_state(plugin=info)
+        return info
+
+    def fetch_plugin(self):
+        """Downloads the newer release and checks it. Returns where the zip is, for Decky's installer."""
+        with self._fetch_lock:
+            info = self.state().get("plugin") or {}
+            if not self.plugin_info()["latest"]:
+                raise GsError(T("não há versão nova do GreenScaler"))
+            d = os.path.join(self.data, "self")
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d)
+            zpath = os.path.join(d, "GreenScaler-%s.zip" % re.sub(r"[^A-Za-z0-9._-]", "_", info["version"]))
+            download(info["url"], zpath, name="GreenScaler " + info["version"], total=info.get("size"))
+            if sha256(zpath) != info["sha256"]:
+                shutil.rmtree(d, ignore_errors=True)
+                raise GsError(T("o GreenScaler baixado não confere com o sha256 do release"))
+            try:
+                check_plugin_zip(zpath, info["version"])
+            except GsError:
+                shutil.rmtree(d, ignore_errors=True)
+                raise
+            self.log("fetched GreenScaler %s" % info["version"])
+            return {"ok": True, "path": zpath, "version": info["version"], "sha256": info["sha256"]}
 
     def rollback(self):
         """Swaps to the pair of versions in use before the last update and pauses automatic updates."""

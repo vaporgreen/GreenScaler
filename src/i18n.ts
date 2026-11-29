@@ -124,6 +124,13 @@ const pt = {
   btnCheck: "Buscar atualização",
   lastCheck: (when: string) => `Última busca: ${when}`,
   btnRollback: "Voltar para as versões anteriores",
+  pluginNew: (version: string) => `GreenScaler ${version} disponível`,
+  selfHint: "O Decky pede a sua confirmação e troca o plugin. Jogos e configurações ficam como estão.",
+  btnSelfUpdate: "Atualizar o plugin",
+  selfDownloading: "Baixando o plugin…",
+  selfManual:
+    "Não foi possível abrir o instalador do Decky. Baixe o GreenScaler.zip na página de releases e instale pelo modo desenvolvedor.",
+  pluginToast: (version: string) => `Versão ${version} disponível. Abra o painel para atualizar o plugin.`,
   autoUpdate: "Atualizar sozinho",
   autoUpdateDesc: "Busca o OptiScaler nightly, ANR e a base da Wiki ao iniciar e reaplica nos jogos gerenciados",
 };
@@ -245,6 +252,13 @@ const en: Strings = {
   btnCheck: "Check for updates",
   lastCheck: (when) => `Last check: ${when}`,
   btnRollback: "Go back to the previous versions",
+  pluginNew: (version) => `GreenScaler ${version} is available`,
+  selfHint: "Decky asks you to confirm and swaps the plugin. Games and settings stay as they are.",
+  btnSelfUpdate: "Update the plugin",
+  selfDownloading: "Downloading the plugin…",
+  selfManual:
+    "Could not open Decky's installer. Download GreenScaler.zip from the releases page and install it from developer mode.",
+  pluginToast: (version) => `Version ${version} is available. Open the panel to update the plugin.`,
   autoUpdate: "Update automatically",
   autoUpdateDesc:
     "Checks OptiScaler nightly, ANR and the Wiki database at startup and reapplies them to managed games",
@@ -370,6 +384,13 @@ const es: Strings = {
   btnCheck: "Buscar actualización",
   lastCheck: (when) => `Última búsqueda: ${when}`,
   btnRollback: "Volver a las versiones anteriores",
+  pluginNew: (version) => `GreenScaler ${version} disponible`,
+  selfHint: "Decky te pide confirmación y cambia el plugin. Los juegos y los ajustes quedan como están.",
+  btnSelfUpdate: "Actualizar el plugin",
+  selfDownloading: "Descargando el plugin…",
+  selfManual:
+    "No se pudo abrir el instalador de Decky. Descarga GreenScaler.zip desde la página de releases e instálalo desde el modo desarrollador.",
+  pluginToast: (version) => `Versión ${version} disponible. Abre el panel para actualizar el plugin.`,
   autoUpdate: "Actualizar automáticamente",
   autoUpdateDesc:
     "Busca OptiScaler nightly, ANR y la base de la Wiki al iniciar y los vuelve a aplicar en los juegos gestionados",
@@ -495,6 +516,13 @@ const ru: Strings = {
   btnCheck: "Проверить обновления",
   lastCheck: (when) => `Последняя проверка: ${when}`,
   btnRollback: "Вернуть предыдущие версии",
+  pluginNew: (version) => `Доступен GreenScaler ${version}`,
+  selfHint: "Decky попросит подтверждение и заменит плагин. Игры и настройки останутся как есть.",
+  btnSelfUpdate: "Обновить плагин",
+  selfDownloading: "Загрузка плагина…",
+  selfManual:
+    "Не удалось открыть установщик Decky. Скачайте GreenScaler.zip со страницы релизов и установите его из режима разработчика.",
+  pluginToast: (version) => `Доступна версия ${version}. Откройте панель, чтобы обновить плагин.`,
   autoUpdate: "Обновлять автоматически",
   autoUpdateDesc:
     "При запуске проверяет OptiScaler nightly, ANR и базу Wiki и заново применяет их в управляемых играх",

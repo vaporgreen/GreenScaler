@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Unit tests for GreenScaler v0.5.0 profiles, Proton inspection, disk scanner, and launch merging."""
+"""Unit tests for the GreenScaler backend: profiles, Proton inspection, disk scanner, launch merging,
+translations, download progress and the plugin's own update."""
 
 import os
 import sys
@@ -222,11 +223,118 @@ def test_download_progress():
             core._curl = real
 
 
+def test_plugin_self_update():
+    """The plugin finds its own newer release, and only hands Decky a zip that is the published one, for this plugin."""
+    import hashlib
+    import json
+    import zipfile
+
+    from greenscaler import core
+
+    def make_zip(path, version="0.7.0", name="GreenScaler", extra=None, skip=None):
+        files = {
+            "GreenScaler/plugin.json": json.dumps({"name": name}),
+            "GreenScaler/package.json": json.dumps({"version": version}),
+            "GreenScaler/main.py": "pass\n",
+            "GreenScaler/dist/index.js": "//\n",
+        }
+        files.update(extra or {})
+        files.pop(skip, None)
+        with zipfile.ZipFile(path, "w") as z:
+            for member, text in files.items():
+                z.writestr(member, text)
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    assert core.version_tuple("v0.10.0") > core.version_tuple("0.9.3") > core.version_tuple("garbage")
+
+    real_http, real_curl = core.http_json, core._curl
+    with tempfile.TemporaryDirectory() as tmp:
+        plugin_dir = os.path.join(tmp, "plugin")
+        os.makedirs(plugin_dir)
+        with open(os.path.join(plugin_dir, "package.json"), "w") as f:
+            json.dump({"version": "0.6.0"}, f)
+        c = Core(tmp, os.path.join(tmp, "data"), plugin_dir=plugin_dir)
+        assert c.plugin_info() == {"current": "0.6.0", "latest": None}
+
+        good = os.path.join(tmp, "good.zip")
+        digest = make_zip(good)
+        release = {"tag_name": "v0.7.0", "assets": [{
+            "name": "GreenScaler.zip", "size": os.path.getsize(good), "digest": "sha256:" + digest,
+            "browser_download_url": "https://github.com/vaporgreen/GreenScaler/releases/download/v0.7.0/GreenScaler.zip"}]}
+        served = {"path": good}
+
+        def fake_curl(args, timeout=60):
+            with open(served["path"], "rb") as src, open(args[args.index("-o") + 1], "wb") as dst:
+                dst.write(src.read())
+            return b""
+
+        try:
+            core._curl = fake_curl
+
+            # the same version, or an older one, is not an update
+            core.http_json = lambda url: dict(release, tag_name="v0.6.0")
+            c.check_plugin()
+            assert c.plugin_info()["latest"] is None
+            try:
+                c.fetch_plugin()
+                raise AssertionError("nothing newer: must refuse")
+            except core.GsError:
+                pass
+
+            # a release without a digest, or hosted somewhere else, is not trusted
+            for broken in ({"digest": ""}, {"browser_download_url": "https://example.invalid/GreenScaler.zip"}):
+                core.http_json = lambda url, b=broken: dict(release, assets=[dict(release["assets"][0], **b)])
+                try:
+                    c.check_plugin()
+                    raise AssertionError("must refuse %r" % broken)
+                except core.GsError:
+                    pass
+
+            core.http_json = lambda url: release
+            c.check_plugin()
+            assert c.plugin_info() == {"current": "0.6.0", "latest": "0.7.0"}
+            res = c.fetch_plugin()
+            assert res["ok"] and res["version"] == "0.7.0" and res["sha256"] == digest
+            assert core.sha256(res["path"]) == digest
+
+            # the bytes that arrive are not the ones published
+            served["path"] = os.path.join(tmp, "tampered.zip")
+            make_zip(served["path"], extra={"GreenScaler/extra.py": "import os\n"})
+            try:
+                c.fetch_plugin()
+                raise AssertionError("a zip with another sha256 must be refused")
+            except core.GsError:
+                pass
+            assert not os.path.exists(os.path.join(tmp, "data", "self")), "a refused zip must not stay on disk"
+        finally:
+            core.http_json, core._curl = real_http, real_curl
+
+        # packages Decky must never be handed, even with a matching sha256
+        cases = {
+            "file outside the plugin folder": dict(extra={"OtherPlugin/main.py": "pass\n"}),
+            "path climbing out": dict(extra={"GreenScaler/../evil.py": "pass\n"}),
+            "another plugin's manifest": dict(name="SomethingElse"),
+            "wrong version inside": dict(version="9.9.9"),
+            "no frontend": dict(skip="GreenScaler/dist/index.js"),
+        }
+        for label, kw in cases.items():
+            bad = os.path.join(tmp, "bad.zip")
+            make_zip(bad, **kw)
+            try:
+                core.check_plugin_zip(bad, "0.7.0")
+                raise AssertionError("must refuse: " + label)
+            except core.GsError:
+                pass
+        core.check_plugin_zip(good, "0.7.0")
+
+
 if __name__ == "__main__":
+    test_plugin_self_update()
     test_download_progress()
     test_normalize_and_lookup()
     test_proton_inspector()
     test_launch_and_ini_overrides()
     test_disk_scan_markers()
     test_i18n_catalog()
-    print("ALL GREENSCALER v0.5.0 TESTS PASSED!")
+    print("ALL GREENSCALER TESTS PASSED!")
